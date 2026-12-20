@@ -12,7 +12,8 @@ const api = async (path, token, options = {}) => {
       Prefer: "return=representation",
       ...options.headers,
     },
-    ...options,
+    method: options.method,
+    body: options.body,
   });
   if (res.status === 204) return null;
   const data = await res.json();
@@ -124,7 +125,7 @@ function Modal({ title, onClose, children, width = 560 }) {
 }
 
 // ── FORMULARIO ESTUDIANTE ─────────────────────────────────────────
-function FormEstudiante({ initial = {}, grados = [], grupos = [], onSave, onCancel, loading }) {
+function FormEstudiante({ initial = {}, initialGrupoId = "", grados = [], grupos = [], onSave, onCancel, loading }) {
   const [form, setForm] = useState({
     nombre: initial.nombre || "",
     apellido: initial.apellido || "",
@@ -137,6 +138,7 @@ function FormEstudiante({ initial = {}, grados = [], grupos = [], onSave, onCanc
     direccion: initial.direccion || "",
     nombre_acudiente: initial.nombre_acudiente || "",
     telefono_acudiente: initial.telefono_acudiente || "",
+    grupo_id: initialGrupoId || "",
   });
   const set = (k) => (v) => setForm(f => ({ ...f, [k]: v }));
 
@@ -162,6 +164,10 @@ function FormEstudiante({ initial = {}, grados = [], grupos = [], onSave, onCanc
         <Field label="Correo electrónico" value={form.email} onChange={set("email")} type="email" placeholder="Ej: juan@correo.com" />
       </div>
       <Field label="Dirección" value={form.direccion} onChange={set("direccion")} placeholder="Ej: Calle 5 # 3-20, Ponedera" />
+      <div style={{ padding: 14, borderRadius: 10, border: "1px solid rgba(30,144,255,0.3)", background: "rgba(30,144,255,0.05)", marginBottom: 8 }}>
+        <Field label="Grado y grupo (crea/actualiza la matrícula)" value={form.grupo_id} onChange={set("grupo_id")} options={[{ value: "", label: "— Sin asignar —" }, ...[...grupos].sort((a, b) => (b.año - a.año) || (Number(a.grados?.nombre) - Number(b.grados?.nombre)) || String(a.nombre).localeCompare(String(b.nombre))).map((g) => ({ value: g.id, label: `${g.año} · Grado ${g.grados?.nombre}° ${g.nombre}` }))]} />
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.4)" }}>Si no hay grupos, créalos en Configuración → Grupos. La matrícula queda «pendiente» hasta que la apruebes en Matrículas.</div>
+      </div>
 
       <div style={{ marginTop: 4, marginBottom: 8, paddingTop: 12, borderTop: "1px solid rgba(255,255,255,0.06)" }}>
         <div style={{ fontFamily: "'Orbitron',monospace", fontSize: 11, color: S.gold, letterSpacing: 2, marginBottom: 14 }}>◈ ACUDIENTE</div>
@@ -280,10 +286,10 @@ export default function Estudiantes({ token }) {
     setLoading(true);
     try {
       const [est, mat, grs, grps] = await Promise.all([
-        api("/estudiantes?select=*&order=apellido", token),
+        api("/estudiantes?select=*&activo=eq.true&order=apellido", token),
         api("/matriculas?select=*,grupos(nombre,grados(nombre,nivel))&order=created_at.desc", token),
         api("/grados?select=*&order=nombre", token),
-        api("/grupos?select=*,grados(nombre,nivel)&año=eq.2026&order=nombre", token),
+        api("/grupos?select=*,grados(nombre,nivel)&order=año.desc,nombre", token),
       ]);
       setEstudiantes(est || []);
       setMatriculas(mat || []);
@@ -311,23 +317,35 @@ export default function Estudiantes({ token }) {
   const getMatricula = (id) => matriculas.find(m => m.estudiante_id === id);
 
   const handleSave = async (form) => {
-    if (!form.nombre || !form.apellido || !form.numero_documento) {
+    const { grupo_id, ...datos } = form;
+    if (!datos.nombre || !datos.apellido || !datos.numero_documento) {
       setError("Nombre, apellido y documento son obligatorios."); return;
     }
     setSaving(true); setError("");
     try {
+      const limpio = Object.fromEntries(Object.entries(datos).map(([k, v]) => [k, v === "" ? null : v]));
+      let estId = selected?.id;
       if (modal === "nuevo") {
-        await api("/estudiantes", token, { method: "POST", body: JSON.stringify({ ...form, activo: true }) });
-        setSuccess("Estudiante registrado exitosamente.");
+        const c = await api("/estudiantes", token, { method: "POST", body: JSON.stringify({ ...limpio, activo: true }) });
+        estId = c[0].id;
       } else {
-        await api(`/estudiantes?id=eq.${selected.id}`, token, { method: "PATCH", body: JSON.stringify(form) });
-        setSuccess("Estudiante actualizado exitosamente.");
+        await api(`/estudiantes?id=eq.${selected.id}`, token, { method: "PATCH", body: JSON.stringify(limpio) });
       }
+      if (grupo_id) {
+        const g = grupos.find((x) => x.id === grupo_id);
+        const existente = matriculas.find((m) => m.estudiante_id === estId && m.año === g.año);
+        if (existente) {
+          if (existente.grupo_id !== grupo_id) await api(`/matriculas?id=eq.${existente.id}`, token, { method: "PATCH", body: JSON.stringify({ grupo_id }) });
+        } else {
+          await api("/matriculas", token, { method: "POST", body: JSON.stringify({ estudiante_id: estId, grupo_id, año: g.año, estado: "pendiente" }) });
+        }
+      }
+      setSuccess(modal === "nuevo" ? "Estudiante registrado exitosamente." : "Estudiante actualizado exitosamente.");
       setModal(null); setSelected(null);
       await load();
       setTimeout(() => setSuccess(""), 3000);
     } catch (e) {
-      setError("Error guardando. Verifica que el documento no esté duplicado.");
+      setError(e.code === "23505" ? "Ya existe un estudiante con ese documento." : (e.message || "Error guardando."));
     } finally { setSaving(false); }
   };
 
@@ -555,7 +573,7 @@ export default function Estudiantes({ token }) {
       {modal === "editar" && selected && (
         <Modal title="✏️ EDITAR ESTUDIANTE" onClose={() => { setModal(null); setError(""); }} width={640}>
           {error && <div style={{ background: "rgba(255,82,82,0.1)", border: "1px solid rgba(255,82,82,0.3)", borderRadius: 8, padding: "10px 14px", color: "#ff7070", fontSize: 13, marginBottom: 14 }}>⚠️ {error}</div>}
-          <FormEstudiante initial={selected} grados={grados} grupos={grupos} onSave={handleSave} onCancel={() => { setModal(null); setError(""); }} loading={saving} />
+          <FormEstudiante initial={selected} initialGrupoId={getMatricula(selected.id)?.grupo_id} grados={grados} grupos={grupos} onSave={handleSave} onCancel={() => { setModal(null); setError(""); }} loading={saving} />
         </Modal>
       )}
 

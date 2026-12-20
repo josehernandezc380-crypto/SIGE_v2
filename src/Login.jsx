@@ -22,48 +22,6 @@ const getRol = async (userId, token) => {
   return data?.[0]?.rol || "estudiante";
 };
 
-// Logo SVG "SM" con birrete y libro
-function LogoSM() {
-  return (
-    <svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-      {/* Hexágono fondo */}
-      <polygon points="50,2 93,26 93,74 50,98 7,74 7,26" fill="#0a1628" stroke="#1e50e0" strokeWidth="3"/>
-      {/* Libro abajo */}
-      <path d="M25 72 Q50 65 75 72" stroke="#1e90ff" strokeWidth="2.5" fill="none" strokeLinecap="round"/>
-      <path d="M25 67 Q50 60 75 67" stroke="#1e90ff" strokeWidth="2" fill="none" strokeLinecap="round"/>
-      <path d="M25 62 Q50 55 75 62" stroke="#1e90ff" strokeWidth="1.5" fill="none" strokeLinecap="round"/>
-      {/* Píxeles digitales */}
-      <rect x="46" y="68" width="3" height="3" fill="#1e90ff" opacity="0.8"/>
-      <rect x="50" y="65" width="3" height="3" fill="#1e90ff" opacity="0.6"/>
-      <rect x="54" y="68" width="3" height="3" fill="#1e90ff" opacity="0.4"/>
-      {/* Letra S */}
-      <text x="18" y="66" fontFamily="Arial Black, sans-serif" fontSize="36" fontWeight="900"
-        fill="url(#gradS)" letterSpacing="-1">S</text>
-      {/* Letra M */}
-      <text x="46" y="66" fontFamily="Arial Black, sans-serif" fontSize="36" fontWeight="900"
-        fill="url(#gradM)" letterSpacing="-1">M</text>
-      {/* Birrete */}
-      <ellipse cx="50" cy="24" rx="22" ry="5" fill="#1565c0"/>
-      <rect x="38" y="19" width="24" height="7" rx="1" fill="#1976d2"/>
-      <rect x="44" y="13" width="12" height="8" rx="1" fill="#1976d2"/>
-      {/* Cordón del birrete */}
-      <line x1="72" y1="24" x2="76" y2="34" stroke="#ffc800" strokeWidth="1.5"/>
-      <circle cx="76" cy="36" r="2.5" fill="#ffc800"/>
-      {/* Gradientes */}
-      <defs>
-        <linearGradient id="gradS" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#4fc3f7"/>
-          <stop offset="100%" stopColor="#1565c0"/>
-        </linearGradient>
-        <linearGradient id="gradM" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffd740"/>
-          <stop offset="100%" stopColor="#ff8f00"/>
-        </linearGradient>
-      </defs>
-    </svg>
-  );
-}
-
 export default function LoginSIGE({ onLogin }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -93,7 +51,7 @@ export default function LoginSIGE({ onLogin }) {
     try {
       const data = await authApi({ email, password });
       const rol = await getRol(data.user.id, data.access_token);
-      if (onLogin) onLogin({ token: data.access_token, email, rol, id: data.user.id });
+      if (onLogin) onLogin({ token: data.access_token, email, rol, id: data.user.id, expires_at: Date.now() + ((data.expires_in || 3600) - 60) * 1000 });
     } catch {
       setError("Correo o contraseña incorrectos.");
     } finally { setLoading(false); }
@@ -586,7 +544,7 @@ export default function LoginSIGE({ onLogin }) {
 
               {/* Logo */}
               <div className="logo-area">
-                <LogoSM />
+                <img src="/logo.png" alt="SIGE Colombia" width="86" style={{ filter: "drop-shadow(0 0 14px rgba(30,144,255,0.6))" }} />
                 <div className="title-line">SIGE <span>COLOMBIA</span></div>
                 <div className="subtitle">Sistema de Gestión Educativa</div>
               </div>
